@@ -46,7 +46,11 @@ from spotdata.domain.models import (
     SpotProfile,
     WaveFetchDiagnostic,
 )
-from spotdata.services.coast_orientation import CoastOrientationClient
+from spotdata.services.coast_orientation import (
+    SEARCH_RADII_M,
+    CoastOrientationClient,
+    orientation_from_device_elements,
+)
 from spotdata.services.copernicus_water import CopernicusWaterClient, unavailable_water_context
 from spotdata.services.fetch_exposure import build_wave_fetch_diagnostic
 from spotdata.services.gemini import GeminiClient, GeminiServiceError
@@ -252,6 +256,19 @@ async def methodology_factors() -> dict[str, object]:
 async def auto_orientation(
     payload: AutoOrientationRequest, request: Request
 ) -> AutoOrientationResponse:
+    if payload.device_elements is not None:
+        _require_device_key(request)
+        if payload.device_radius_m not in SEARCH_RADII_M:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "device_radius_invalid", "message_ar": "نصف قطر البحث غير مدعوم."},
+            )
+        return orientation_from_device_elements(
+            payload.device_elements,
+            latitude=payload.latitude,
+            longitude=payload.longitude,
+            radius_m=payload.device_radius_m,
+        )
     client: CoastOrientationClient = request.app.state.coast_orientation
     return await client.resolve(payload.latitude, payload.longitude)
 

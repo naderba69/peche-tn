@@ -118,6 +118,10 @@ class AutomatedShoreProfile(StrictModel):
 class AutoOrientationRequest(StrictModel):
     latitude: float = Field(ge=30.0, le=38.5)
     longitude: float = Field(ge=7.0, le=12.5)
+    # Optional Overpass elements fetched by the owner's browser. Accepted only with the
+    # device key; the server computes the orientation from them and calls no upstream.
+    device_elements: list[dict[str, Any]] | None = Field(default=None, max_length=400)
+    device_radius_m: int | None = Field(default=None, ge=1, le=10_000)
 
 
 class AutoOrientationResponse(StrictModel):

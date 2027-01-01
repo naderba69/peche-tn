@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Sparkles,
 } from "lucide-react";
-import { requestAutoOrientation } from "@/lib/api";
+import { requestAutoOrientationFromDevice } from "@/lib/api";
 import { formatDate, formatDateChip, tunisTodayIso } from "@/lib/format";
 import { SPOT_PRESETS } from "@/lib/spots";
 import type {
@@ -74,7 +74,7 @@ export function Planner({ value, loading, error, hasResult, isDirty, onChange, o
     setOrientationError(null);
     setShoreProfile(null);
     try {
-      const result = await requestAutoOrientation(
+      const result = await requestAutoOrientationFromDevice(
         location.latitude,
         location.longitude,
         controller.signal,

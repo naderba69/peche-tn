@@ -221,6 +221,105 @@ export async function requestDecision(
   return decision;
 }
 
+const OVERPASS_MIRRORS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.openstreetmap.fr/api/interpreter",
+] as const;
+// Same search radii and element cap as the server (SEARCH_RADII_M, max 400 elements).
+const DEVICE_RADII_M = [3000, 5000, 10000] as const;
+const DEVICE_MAX_ELEMENTS = 400;
+
+/** Overpass elements for one radius, fetched from this device (not from the server). */
+async function fetchOverpassElementsFromDevice(
+  latitude: number,
+  longitude: number,
+  radius: number,
+  signal?: AbortSignal,
+): Promise<unknown[]> {
+  const around = `around:${radius},${latitude},${longitude}`;
+  const query =
+    `[out:json][timeout:12];(` +
+    `way(${around})["natural"="coastline"];` +
+    `way(${around})["natural"~"^(beach|cliff|bare_rock)$"];` +
+    `way(${around})["man_made"~"^(jetty|breakwater)$"];` +
+    `way(${around})["breakwater"];` +
+    `);out meta geom;`;
+  for (const mirror of OVERPASS_MIRRORS) {
+    try {
+      const response = await fetch(mirror, {
+        method: "POST",
+        body: new URLSearchParams({ data: query }),
+        signal,
+      });
+      if (!response.ok) continue;
+      const body: unknown = await response.json();
+      const elements = body && typeof body === "object" ? (body as { elements?: unknown }).elements : null;
+      if (!Array.isArray(elements) || elements.length === 0) continue;
+      if (elements.length > DEVICE_MAX_ELEMENTS) continue;
+      return elements;
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
+      // Mirror unreachable or blocked from this network: try the next one.
+    }
+  }
+  return [];
+}
+
+/**
+ * Orientation from the owner's device: Overpass is queried from this browser, and the
+ * server computes the orientation from that geometry only with the device key.
+ * Without a device key the server path is used unchanged.
+ */
+export async function requestAutoOrientationFromDevice(
+  latitude: number,
+  longitude: number,
+  signal?: AbortSignal,
+): Promise<AutoOrientationResponse> {
+  const deviceKey = readDeviceKey();
+  if (!deviceKey) return requestAutoOrientation(latitude, longitude, signal);
+
+  let best: AutoOrientationResponse | null = null;
+  for (const radius of DEVICE_RADII_M) {
+    const elements = await fetchOverpassElementsFromDevice(latitude, longitude, radius, signal);
+    if (!elements.length) continue;
+    const response = await fetch("/api/v1/spots/orientation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Device-Key": deviceKey },
+      body: JSON.stringify({
+        latitude,
+        longitude,
+        device_elements: elements,
+        device_radius_m: radius,
+      }),
+      signal,
+    });
+    const result = await parseResponse<AutoOrientationResponse>(
+      response,
+      "تعذر حساب اتجاه البحر من جهازك؛ ثبّت السهم يدوياً.",
+    );
+    if (
+      result.status === "resolved" &&
+      result.evidence?.confidence === "high" &&
+      result.evidence.coastline_distance_m <= 500
+    ) {
+      return result;
+    }
+    if (result.status === "resolved" && best === null) best = result;
+  }
+  return (
+    best ?? {
+      status: "unavailable",
+      orientation_deg: null,
+      evidence: null,
+      shore_profile: null,
+      reasons_ar: [
+        "لم تصل هندسة ساحلية من جهازك ضمن 10 كم (Overpass غير متاحة من هذا الاتصال). ثبّت السهم يدوياً.",
+      ],
+    }
+  );
+}
+
 export async function requestAutoOrientation(
   latitude: number,
   longitude: number,

@@ -370,6 +370,26 @@ def calculate_orientation(
 _CONFIDENCE_RANK = {"high": 2, "medium": 1, "low": 0}
 
 
+DEVICE_OVERPASS_SERVER = "device-browser-overpass"
+
+
+def orientation_from_device_elements(
+    elements: Sequence[object], *, latitude: float, longitude: float, radius_m: int
+) -> AutoOrientationResponse:
+    """Compute the orientation from Overpass elements the owner's browser fetched.
+
+    Pure computation: no upstream call and no cache, so a browser-supplied geometry can
+    never be stored and served to other requests.
+    """
+    return calculate_orientation(
+        list(elements),
+        latitude=latitude,
+        longitude=longitude,
+        search_radius_m=radius_m,
+        server=DEVICE_OVERPASS_SERVER,
+    )
+
+
 def _meets_verified_rules(result: AutoOrientationResponse) -> bool:
     """Same rules the frontend and backend use to accept an orientation (unchanged)."""
     evidence = result.evidence
